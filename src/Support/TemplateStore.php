@@ -3,6 +3,7 @@
 namespace Abather\ModelNotification\Support;
 
 use Abather\ModelNotification\Models\NotificationTemplate;
+use BackedEnum;
 use Illuminate\Support\Collection;
 
 /**
@@ -13,8 +14,11 @@ class TemplateStore
     /** @var array<string, Collection> */
     private array $templates = [];
 
-    public function find(string $model, string $key, string $lang, string $channel): ?NotificationTemplate
+    public function find(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): ?NotificationTemplate
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         // Newest first, so the oldest row wins if there are duplicates.
         $this->templates[$model] ??= NotificationTemplate::forModel($model)
             ->orderByDesc('id')

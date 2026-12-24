@@ -12,7 +12,9 @@ use Abather\ModelNotification\Resolvers\VariableResolver;
 use Abather\ModelNotification\Resolvers\SimpleVariableResolver;
 use Abather\ModelNotification\Resolvers\RelationshipVariableResolver;
 use Abather\ModelNotification\Resolvers\MethodVariableResolver;
+use Abather\ModelNotification\Support\Normalizer;
 use Abather\ModelNotification\Validators\TemplateValidator;
+use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 
@@ -46,8 +48,8 @@ class TemplateService
     {
         $this->validateRequiredFields($data, ['model', 'key', 'lang', 'channel', 'template']);
 
-        // Validate template
-        $result = $this->validator->validate($data['template']);
+        // Validate template (including declared model variables)
+        $result = $this->validator->validate($data['template'], $data['model'] ?? null);
         if (!$result->isValid()) {
             throw new TemplateValidationException(
                 $result->getErrors(),
@@ -69,7 +71,8 @@ class TemplateService
 
         // Validate template if provided
         if (!empty($dto->template)) {
-            $result = $this->validator->validate($dto->template);
+            $model = $data['model'] ?? NotificationTemplate::find($id)?->model;
+            $result = $this->validator->validate($dto->template, $model);
             if (!$result->isValid()) {
                 throw new TemplateValidationException(
                     $result->getErrors(),
@@ -84,8 +87,11 @@ class TemplateService
     /**
      * Get a template by key, language, channel, and model.
      */
-    public function getTemplate(string $key, string $lang, string $channel, Model $model): NotificationTemplate
+    public function getTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model): NotificationTemplate
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $template = $this->cache->findByKey($key, $lang, $channel, get_class($model));
 
         if (!$template) {
@@ -111,8 +117,11 @@ class TemplateService
     /**
      * Render a template with variable replacement.
      */
-    public function renderTemplate(string $key, string $lang, string $channel, Model $model): string
+    public function renderTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model): string
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $template = $this->getTemplate($key, $lang, $channel, $model);
 
         return $this->variableResolver->resolve($template->template, $model, $key, $lang, $channel);
@@ -157,7 +166,7 @@ class TemplateService
     /**
      * Validate a template.
      */
-    public function validateTemplate(string $template, ?Model $model = null, array $knownVariables = []): \Abather\ModelNotification\DTOs\ValidationResult
+    public function validateTemplate(string $template, Model|string|null $model = null, array $knownVariables = []): \Abather\ModelNotification\DTOs\ValidationResult
     {
         return $this->validator->validate($template, $model, $knownVariables);
     }

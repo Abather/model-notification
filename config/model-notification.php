@@ -38,11 +38,29 @@ return [
 
     /**
      * Formatting configuration.
+     * Use them in templates as [amount|currency], [created_at|date:Y-m-d], etc.
+     *
+     * Arabic example:
+     *   "currency" => ["symbol" => "ر.س", "decimals" => 2, "position" => "after"],
+     *   "date" => ["format" => "Y/m/d"],
+     *   "number" => ["decimals" => 2, "thousands_separator" => "٬", "decimal_separator" => "٫"],
+     *
+     * A formatter may also be a callable: "uppercase" => fn ($value) => strtoupper($value).
      */
     "formatters" => [
-        "currency" => ["symbol" => "$", "decimals" => 2],
+        "currency" => [
+            "symbol" => "$",
+            "decimals" => 2,
+            "decimal_separator" => ".",
+            "thousands_separator" => ",",
+            "position" => "before", // "before" or "after"
+        ],
         "date" => ["format" => "Y-m-d H:i:s"],
-        "number" => ["decimals" => 0, "thousands_separator" => ","],
+        "number" => [
+            "decimals" => 0,
+            "thousands_separator" => ",",
+            "decimal_separator" => ".",
+        ],
         "truncate" => ["length" => 100, "suffix" => "..."],
     ],
 

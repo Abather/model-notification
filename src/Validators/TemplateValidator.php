@@ -3,8 +3,9 @@
 namespace Abather\ModelNotification\Validators;
 
 use Abather\ModelNotification\DTOs\ValidationResult;
+use Abather\ModelNotification\Formatters\FormatterManager;
+use Abather\ModelNotification\Support\VariableExpression;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Log;
 
 class TemplateValidator
 {
@@ -13,7 +14,7 @@ class TemplateValidator
      */
     public function validate(
         string $template,
-        ?Model $model = null,
+        Model|string|null $model = null,
         array $knownVariables = []
     ): ValidationResult {
         $result = ValidationResult::success();
@@ -32,9 +33,13 @@ class TemplateValidator
         // Validate bracket syntax
         $this->validateBrackets($template, $result);
 
-        // Validate variable names
+        // Validate variable names and formatters
         $this->validateVariableNames($template, $result);
 
+        // Check variables against the model's declared whitelist
+        if ($model !== null) {
+            $this->validateDeclaredVariables($template, $result, $model);
+        }
 
         // Check for undefined variables (if strict mode)
         if (config('model-notification.validation.check_undefined_variables', false) && !empty($knownVariables)) {
@@ -88,55 +93,116 @@ class TemplateValidator
     }
 
     /**
-     * Validate variable names.
+     * Validate variable names and attached formatters.
      */
     protected function validateVariableNames(string $template, ValidationResult $result): void
     {
-        $starter = config('model-notification.variables.starter', '[');
-        $ender = config('model-notification.variables.ender', ']');
         $relationshipSymbol = config('model-notification.variables.relationship_symbol', '->');
         $methodSymbol = config('model-notification.variables.method_symbol', '()');
 
-        $variables = $this->extractVariables($template);
-
-        foreach ($variables as $variable) {
+        foreach ($this->extractVariables($template) as $variable) {
             // Check for empty variable
-            if (empty($variable)) {
+            if (trim($variable) === '') {
                 $result->addError("Empty variable found");
                 continue;
             }
 
-            // Check for invalid characters
-            if (preg_match('/[^a-zA-Z0-9_\-\->\(\)\s"\',]/', $variable)) {
+            [$base, $formatters] = VariableExpression::parse($variable);
+
+            if ($base === '') {
+                $result->addError("Variable '{$variable}' is missing a variable name");
+                continue;
+            }
+
+            // Check for invalid characters in the variable name
+            if (preg_match('/[^a-zA-Z0-9_\-\->\(\)\s"\',]/', $base)) {
                 $result->addError("Variable '{$variable}' contains invalid characters");
             }
 
             // Check for consecutive relationship symbols
-            if (str_contains($variable, $relationshipSymbol . $relationshipSymbol)) {
+            if (str_contains($base, $relationshipSymbol . $relationshipSymbol)) {
                 $result->addError("Variable '{$variable}' has consecutive relationship symbols");
             }
 
             // Check for method syntax without method name
-            if (str_ends_with($variable, $methodSymbol) && strlen($variable) <= strlen($methodSymbol)) {
+            if (str_ends_with($base, $methodSymbol) && strlen($base) <= strlen($methodSymbol)) {
                 $result->addError("Variable '{$variable}' has empty method name");
+            }
+
+            $this->validateFormatters($variable, $formatters, $result);
+        }
+    }
+
+    /**
+     * Validate the formatter segments of a variable expression.
+     *
+     * @param array<int, string> $formatters
+     */
+    protected function validateFormatters(string $variable, array $formatters, ValidationResult $result): void
+    {
+        foreach ($formatters as $segment) {
+            if ($segment === '') {
+                $result->addError("Empty formatter in variable '{$variable}'");
+                continue;
+            }
+
+            [$name] = array_pad(explode(':', $segment, 2), 2, '');
+            $name = trim($name);
+
+            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+                $result->addError("Formatter '{$name}' in variable '{$variable}' has an invalid name");
+                continue;
+            }
+
+            if (!FormatterManager::isKnown($name)) {
+                $result->addError("Unknown formatter '{$name}' in variable '{$variable}'");
             }
         }
     }
 
+    /**
+     * Reject variables that are not declared in the model's $templateVariables list.
+     */
+    protected function validateDeclaredVariables(string $template, ValidationResult $result, Model|string $model): void
+    {
+        $class = $model instanceof Model ? get_class($model) : $model;
+
+        if (!class_exists($class) || !method_exists($class, 'hasDeclaredTemplateVariables')) {
+            return;
+        }
+
+        if (!$class::hasDeclaredTemplateVariables()) {
+            return;
+        }
+
+        $allowed = $class::getTemplateVariables();
+
+        foreach ($this->extractVariables($template) as $variable) {
+            [$base] = VariableExpression::parse($variable);
+
+            if ($base === '') {
+                continue;
+            }
+
+            if (!in_array($base, $allowed, true)) {
+                $result->addError("Variable '{$base}' is not declared in \$templateVariables on {$class}");
+            }
+        }
+    }
 
     /**
      * Check for undefined variables.
      */
     protected function checkUndefinedVariables(string $template, ValidationResult $result, array $knownVariables): void
     {
-        $variables = $this->extractVariables($template);
+        foreach ($this->extractVariables($template) as $variable) {
+            [$base] = VariableExpression::parse($variable);
 
-        foreach ($variables as $variable) {
             // Extract variable name (remove method call syntax, relationship syntax)
-            $varName = preg_replace('/\(.+\)$/', '', $variable); // Remove method calls
+            $varName = preg_replace('/\(.+\)$/', '', $base); // Remove method calls
             $varName = preg_replace('/->.+$/', '', $varName); // Remove relationship access
 
-            if (!in_array($varName, $knownVariables)) {
+            if (!in_array($varName, $knownVariables, true)) {
                 $result->addWarning("Variable '{$variable}' may be undefined");
             }
         }
@@ -147,8 +213,8 @@ class TemplateValidator
      */
     protected function extractVariables(string $template): array
     {
-        $starter = config('model-notification.variables.starter', '[');
-        $ender = config('model-notification.variables.ender', ']');
+        $starter = (string) config('model-notification.variables.starter', '[');
+        $ender = (string) config('model-notification.variables.ender', ']');
 
         $variables = [];
         $pos = 0;
@@ -157,17 +223,19 @@ class TemplateValidator
             return [];
         }
 
+        $starterLength = strlen($starter);
+
         while (($matchPos = strpos($template, $starter, $pos)) !== false) {
-            $endPos = strpos($template, $ender, $matchPos);
+            $endPos = strpos($template, $ender, $matchPos + $starterLength);
 
             if ($endPos === false) {
                 break;
             }
 
-            $variable = substr($template, $matchPos + 1, $endPos - $matchPos - 1);
+            $variable = substr($template, $matchPos + $starterLength, $endPos - $matchPos - $starterLength);
             $variables[] = $variable;
 
-            $pos = $endPos + 1;
+            $pos = $endPos + strlen($ender);
         }
 
         return $variables;

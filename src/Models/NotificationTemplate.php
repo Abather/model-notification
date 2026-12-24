@@ -3,7 +3,9 @@
 namespace Abather\ModelNotification\Models;
 
 use Abather\ModelNotification\Exceptions\DuplicatedTemplateException;
+use Abather\ModelNotification\Support\Normalizer;
 use Abather\ModelNotification\Support\TemplateStore;
+use BackedEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -65,14 +67,14 @@ class NotificationTemplate extends Model
         $query->where("model", $model);
     }
 
-    public function scopeForChannel(Builder $query, string $channel): void
+    public function scopeForChannel(Builder $query, string|BackedEnum $channel): void
     {
-        $query->where("channel", $channel);
+        $query->where("channel", Normalizer::string($channel));
     }
 
-    public function scopeForLang(Builder $query, string $lang): void
+    public function scopeForLang(Builder $query, string|BackedEnum $lang): void
     {
-        $query->where("lang", $lang);
+        $query->where("lang", Normalizer::string($lang));
     }
 
     public function scopeForKey(Builder $query, string $key): void
@@ -82,12 +84,12 @@ class NotificationTemplate extends Model
 
 
 
-    public static function templateExists(string $model, string $key, string $lang, string $channel): bool
+    public static function templateExists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool
     {
         return self::where("model", $model)
             ->where("key", $key)
-            ->where("lang", $lang)
-            ->where("channel", $channel)
+            ->where("lang", Normalizer::string($lang))
+            ->where("channel", Normalizer::string($channel))
             ->exists();
     }
 }
