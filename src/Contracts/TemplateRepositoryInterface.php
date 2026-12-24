@@ -2,66 +2,51 @@
 
 namespace Abather\ModelNotification\Contracts;
 
-use BackedEnum;
-
-use Abather\ModelNotification\Models\NotificationTemplate;
-use Illuminate\Database\Eloquent\Collection;
 use Abather\ModelNotification\DTOs\TemplateDTO;
+use Abather\ModelNotification\Models\NotificationTemplate;
+use BackedEnum;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 
 interface TemplateRepositoryInterface
 {
     /**
      * Find a template by key, language, channel, and model.
      *
-     * @param string $key
-     * @param string $lang
-     * @param string $channel
-     * @param string $model
-     * @return NotificationTemplate|null
+     * @param  string  $lang
+     * @param  string  $channel
+     * @param  Model|string|null  $receiver  Defaults to the configured receiver.
      */
-    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model): ?NotificationTemplate;
+    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model, Model|string|null $receiver = null): ?NotificationTemplate;
 
     /**
      * Find all templates for a specific model.
      *
-     * @param string $model
      * @return Collection<int, NotificationTemplate>
      */
     public function findForModel(string $model): Collection;
 
     /**
      * Save a new template.
-     *
-     * @param TemplateDTO $dto
-     * @return NotificationTemplate
      */
     public function save(TemplateDTO $dto): NotificationTemplate;
 
     /**
      * Update an existing template.
-     *
-     * @param int $id
-     * @param TemplateDTO $dto
-     * @return NotificationTemplate
      */
     public function update(int $id, TemplateDTO $dto): NotificationTemplate;
 
     /**
      * Delete a template by ID.
-     *
-     * @param int $id
-     * @return bool
      */
     public function delete(int $id): bool;
 
     /**
      * Check if a template exists.
      *
-     * @param string $model
-     * @param string $key
-     * @param string $lang
-     * @param string $channel
-     * @return bool
+     * @param  string  $lang
+     * @param  string  $channel
+     * @param  Model|string|null  $receiver  Defaults to the configured receiver.
      */
-    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool;
+    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model|string|null $receiver = null): bool;
 }

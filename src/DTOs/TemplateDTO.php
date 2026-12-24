@@ -15,8 +15,8 @@ class TemplateDTO
         public readonly string $template,
         public readonly bool $withFile,
         public readonly ?array $prob,
-    ) {
-    }
+        public readonly string $receiver = '',
+    ) {}
 
     /**
      * Create a DTO for a new template.
@@ -32,6 +32,7 @@ class TemplateDTO
             template: $data['template'],
             withFile: $data['with_file'] ?? false,
             prob: $data['prob'] ?? null,
+            receiver: Normalizer::receiver($data['receiver'] ?? null),
         );
     }
 
@@ -49,6 +50,8 @@ class TemplateDTO
             template: $data['template'] ?? '',
             withFile: $data['with_file'] ?? false,
             prob: $data['prob'] ?? null,
+            // Left empty when not given, so a partial update keeps the stored receiver.
+            receiver: filled($data['receiver'] ?? null) ? Normalizer::receiver($data['receiver']) : '',
         );
     }
 
@@ -59,12 +62,13 @@ class TemplateDTO
     {
         return array_filter([
             'model' => $this->model ?: null,
+            'receiver' => $this->receiver ?: null,
             'key' => $this->key ?: null,
             'lang' => $this->lang ?: null,
             'channel' => $this->channel ?: null,
             'template' => $this->template ?: null,
             'with_file' => $this->withFile,
             'prob' => $this->prob,
-        ], fn($value) => $value !== null);
+        ], fn ($value) => $value !== null);
     }
 }

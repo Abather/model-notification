@@ -2,10 +2,10 @@
 
 namespace Abather\ModelNotification;
 
-use Abather\ModelNotification\Contracts\TemplateRepositoryInterface;
-use Abather\ModelNotification\Contracts\TemplateCacheInterface;
-use Abather\ModelNotification\Repositories\TemplateRepository;
 use Abather\ModelNotification\Cache\TemplateCache;
+use Abather\ModelNotification\Contracts\TemplateCacheInterface;
+use Abather\ModelNotification\Contracts\TemplateRepositoryInterface;
+use Abather\ModelNotification\Repositories\TemplateRepository;
 use Abather\ModelNotification\Services\TemplateService;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
@@ -22,7 +22,10 @@ class ModelNotificationServiceProvider extends PackageServiceProvider
         $package
             ->name('model-notification')
             ->hasConfigFile()
-            ->hasMigration('create_model_notification_table');
+            ->hasMigrations(
+                'create_model_notification_table',
+                'add_receiver_to_notification_templates_table',
+            );
     }
 
     public function registeringPackage(): void

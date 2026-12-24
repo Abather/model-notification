@@ -3,6 +3,7 @@
 namespace Abather\ModelNotification\Support;
 
 use BackedEnum;
+use Illuminate\Database\Eloquent\Model;
 
 final class Normalizer
 {
@@ -20,5 +21,17 @@ final class Normalizer
     public static function string(mixed $value): string
     {
         return (string) self::value($value);
+    }
+
+    /**
+     * The receiver class name, falling back to the configured default when none is given.
+     */
+    public static function receiver(Model|string|null $receiver): string
+    {
+        if ($receiver instanceof Model) {
+            return get_class($receiver);
+        }
+
+        return filled($receiver) ? $receiver : (string) config('model-notification.default_receiver');
     }
 }

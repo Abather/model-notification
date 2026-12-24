@@ -4,12 +4,12 @@ namespace Abather\ModelNotification\Cache;
 
 use Abather\ModelNotification\Contracts\TemplateCacheInterface;
 use Abather\ModelNotification\Contracts\TemplateRepositoryInterface;
-use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\DTOs\TemplateDTO;
-use Abather\ModelNotification\Exceptions\CacheException;
+use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\Support\Normalizer;
 use BackedEnum;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -34,29 +34,31 @@ class TemplateCache implements TemplateCacheInterface
     /**
      * Find a template by key, language, channel, and model.
      */
-    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model): ?NotificationTemplate
+    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model, Model|string|null $receiver = null): ?NotificationTemplate
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
+        $receiver = Normalizer::receiver($receiver);
 
-        if (!config('model-notification.cache.enabled', true)) {
-            return $this->repository->findByKey($key, $lang, $channel, $model);
+        if (! config('model-notification.cache.enabled', true)) {
+            return $this->repository->findByKey($key, $lang, $channel, $model, $receiver);
         }
 
-        $cacheKey = $this->getCacheKey($model, $key, $lang, $channel);
+        $cacheKey = $this->getCacheKey($model, $key, $lang, $channel, $receiver);
         $tags = $this->getCacheTags($model, $key);
 
         try {
             return Cache::tags($tags)
-                ->remember($cacheKey, $this->ttl, function () use ($key, $lang, $channel, $model) {
+                ->remember($cacheKey, $this->ttl, function () use ($key, $lang, $channel, $model, $receiver) {
                     Log::debug('Cache miss for template', [
                         'model' => $model,
                         'key' => $key,
                         'lang' => $lang,
                         'channel' => $channel,
+                        'receiver' => $receiver,
                     ]);
 
-                    return $this->repository->findByKey($key, $lang, $channel, $model);
+                    return $this->repository->findByKey($key, $lang, $channel, $model, $receiver);
                 });
         } catch (\Exception $e) {
             Log::warning('Cache operation failed, falling back to database', [
@@ -65,7 +67,7 @@ class TemplateCache implements TemplateCacheInterface
             ]);
 
             // Fall back to database if cache fails
-            return $this->repository->findByKey($key, $lang, $channel, $model);
+            return $this->repository->findByKey($key, $lang, $channel, $model, $receiver);
         }
     }
 
@@ -74,7 +76,7 @@ class TemplateCache implements TemplateCacheInterface
      */
     public function findForModel(string $model): Collection
     {
-        if (!config('model-notification.cache.enabled', true)) {
+        if (! config('model-notification.cache.enabled', true)) {
             return $this->repository->findForModel($model);
         }
 
@@ -168,9 +170,9 @@ class TemplateCache implements TemplateCacheInterface
     /**
      * Check if a template exists.
      */
-    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool
+    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model|string|null $receiver = null): bool
     {
-        return $this->repository->exists($model, $key, Normalizer::string($lang), Normalizer::string($channel));
+        return $this->repository->exists($model, $key, Normalizer::string($lang), Normalizer::string($channel), $receiver);
     }
 
     /**
@@ -178,7 +180,7 @@ class TemplateCache implements TemplateCacheInterface
      */
     public function clearModelCache(string $model): void
     {
-        if (!config('model-notification.cache.enabled', true)) {
+        if (! config('model-notification.cache.enabled', true)) {
             return;
         }
 
@@ -197,7 +199,7 @@ class TemplateCache implements TemplateCacheInterface
      */
     public function clearTemplateCache(string $key): void
     {
-        if (!config('model-notification.cache.enabled', true)) {
+        if (! config('model-notification.cache.enabled', true)) {
             return;
         }
 
@@ -214,10 +216,12 @@ class TemplateCache implements TemplateCacheInterface
     /**
      * Generate cache key for a specific template.
      */
-    protected function getCacheKey(string $model, string $key, string $lang, string $channel): string
+    protected function getCacheKey(string $model, string $key, string $lang, string $channel, string $receiver): string
     {
         $modelHash = md5($model);
-        return "{$this->prefix}:template:{$modelHash}:{$key}:{$lang}:{$channel}";
+        $receiverHash = md5($receiver);
+
+        return "{$this->prefix}:template:{$modelHash}:{$key}:{$lang}:{$channel}:{$receiverHash}";
     }
 
     /**
@@ -226,6 +230,7 @@ class TemplateCache implements TemplateCacheInterface
     protected function getModelCacheKey(string $model): string
     {
         $modelHash = md5($model);
+
         return "{$this->prefix}:model:{$modelHash}:all";
     }
 
@@ -246,6 +251,7 @@ class TemplateCache implements TemplateCacheInterface
     protected function getModelCacheTags(string $model): array
     {
         $modelHash = md5($model);
+
         return [
             "{$this->prefix}:model:{$modelHash}",
         ];

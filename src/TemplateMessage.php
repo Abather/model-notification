@@ -8,24 +8,36 @@ use Abather\ModelNotification\Exceptions\TemplateValidationException;
 use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\Support\Normalizer;
 use Abather\ModelNotification\Validators\TemplateValidator;
+use Illuminate\Database\Eloquent\Model;
 
 class TemplateMessage
 {
     private NotificationTemplate $templateMessage;
+
     private $model;
+
+    private $receiver;
+
     private $key;
+
     private $channel;
+
     private $text;
+
     private $lang;
+
     private $with_file;
+
     private $prevent_including_file;
+
     private $prob;
+
     private $required = [
-        "model",
-        "key",
-        "channel",
-        "text",
-        "lang",
+        'model',
+        'key',
+        'channel',
+        'text',
+        'lang',
     ];
 
     public function __construct(NotificationTemplate|string|int|null $templateMessage = null)
@@ -53,48 +65,66 @@ class TemplateMessage
     public function key($key): self
     {
         $this->key = $key;
+
         return $this;
     }
 
     public function model($model): self
     {
         $this->model = $model;
+
+        return $this;
+    }
+
+    /**
+     * The class (or an instance) of who receives this template, e.g. Client::class.
+     */
+    public function receiver(Model|string|null $receiver): self
+    {
+        $this->receiver = $receiver;
+
         return $this;
     }
 
     public function lang($lang): self
     {
         $this->lang = Normalizer::value($lang);
+
         return $this;
     }
 
     public function template($text): self
     {
         $this->text = $text;
+
         return $this;
     }
 
     public function channel($channel): self
     {
         $this->channel = Normalizer::value($channel);
+
         return $this;
     }
 
     public function includeFile($with_file = true): self
     {
         $this->with_file = $this->prevent_including_file ? false : $with_file;
+
         return $this;
     }
 
     public function preventIncludingFile($prevent_including_file = true): self
     {
         $this->prevent_including_file = $prevent_including_file;
+
         return $this;
     }
 
     public function prob(array $prob): self
     {
         $this->prob = $prob;
+
         return $this;
     }
 
@@ -102,6 +132,7 @@ class TemplateMessage
     {
         $this->validate();
         $this->templateMessage->model = $this->model;
+        $this->templateMessage->receiver = $this->resolveReceiver();
         $this->templateMessage->template = $this->text;
         $this->templateMessage->channel = $this->channel;
         $this->templateMessage->key = $this->key;
@@ -111,6 +142,7 @@ class TemplateMessage
 
         $this->templateMessage->save();
         $this->templateMessage->refresh();
+
         return $this->templateMessage;
     }
 
@@ -131,6 +163,7 @@ class TemplateMessage
 
         $this->templateMessage->save();
         $this->templateMessage->refresh();
+
         return $this->templateMessage;
     }
 
@@ -141,12 +174,13 @@ class TemplateMessage
                 $this->model,
                 $this->key,
                 $this->lang,
-                $this->channel
+                $this->channel,
+                receiver: $this->resolveReceiver()
             );
         }
 
         $missing = $this->getMissingFields();
-        if (!empty($missing)) {
+        if (! empty($missing)) {
             throw new DataMissingException($missing);
         }
 
@@ -158,11 +192,11 @@ class TemplateMessage
      */
     protected function validateTemplate(string $text, mixed $model): void
     {
-        $validatorModel = ($model instanceof \Illuminate\Database\Eloquent\Model || is_string($model)) ? $model : null;
+        $validatorModel = ($model instanceof Model || is_string($model)) ? $model : null;
 
-        $result = (new TemplateValidator())->validate($text, $validatorModel);
+        $result = (new TemplateValidator)->validate($text, $validatorModel);
 
-        if (!$result->isValid()) {
+        if (! $result->isValid()) {
             throw new TemplateValidationException(
                 $result->getErrors(),
                 $result->getWarnings()
@@ -189,12 +223,26 @@ class TemplateMessage
 
     public function templateDoesNotExists(): bool
     {
-        return !$this->templateExists();
+        return ! $this->templateExists();
     }
 
     public function templateExists(): bool
     {
-        return NotificationTemplate::templateExists($this->model, $this->key, $this->lang, $this->channel);
+        return NotificationTemplate::templateExists(
+            $this->model,
+            $this->key,
+            $this->lang,
+            $this->channel,
+            $this->resolveReceiver()
+        );
+    }
+
+    /**
+     * The given receiver, else the one already stored on the template, else the default.
+     */
+    private function resolveReceiver(): string
+    {
+        return Normalizer::receiver($this->receiver ?? $this->templateMessage->receiver);
     }
 
     public static function make(...$arguments): self

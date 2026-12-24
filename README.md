@@ -16,6 +16,7 @@ Supports variable replacement, multi-language fallbacks, and file attachments—
 - 🔄 **Smart Variables** - Inject model attributes `[id]`, relationships `[user->name]`, and even method results `[total()]`.
 - 🔒 **Declared Variables** - Whitelist variables per model with `$templateVariables`, reject typos on save, and feed a Filament picker.
 - 🎨 **Formatters** - Pipe values through `[amount|currency]`, `[created_at|date:Y-m-d]`, `[name|truncate:20]`, and custom formatters.
+- 👥 **Receivers** - Give each receiver (`User`, `Client`, ...) its own text for the same event.
 - 📎 **Attachments & File Links** - Attach files and resolve `[file_path]` to the stored file URL.
 - 🌍 **Localization & Enums** - Automatic language fallback plus typed `Channel` and `Language` enums.
 - 💾 **Caching & Performance** - Built-in caching for high-speed retrieval.
@@ -90,6 +91,33 @@ The real power lies in how you can use variables in your templates.
 ---
 
 ## 🛠️ Advanced Usage
+
+### Receivers
+The same event can have different text for each receiver. Every template is dedicated to one receiver class; when you don't specify one, it is `App\Models\User`.
+
+```php
+Invoice::makeTemplateMessage()
+    ->receiver(Client::class)
+    ->key('invoice_paid')
+    ->channel('sms')
+    ->lang('en')
+    ->template('Thank you, we received your payment for invoice #[id].')
+    ->save();
+
+$invoice->getTemplateMessageText('invoice_paid', 'en', 'sms');                // User template
+$invoice->getTemplateMessageText('invoice_paid', 'en', 'sms', Client::class); // Client template
+$invoice->getTemplateMessageText('invoice_paid', 'en', 'sms', $client);       // a model instance works too
+
+// These already have a fourth parameter, so name the receiver
+$invoice->getTemplateMessageProb('invoice_paid', 'en', 'push', receiver: $client);
+$invoice->getFile('invoice_paid', 'en', 'email', receiver: $client);
+
+NotificationTemplate::forReceiver(Client::class)->get();
+```
+
+A missing template never falls back to another receiver's text; only the language falls back. A template is unique per model, key, language, channel, and receiver.
+
+`getTemplateMessages()` returns the templates of all receivers. Change the default with `default_receiver` in the config, before running the migration.
 
 ### Including Files
 Need to send a PDF or image? Just chain `includeFile()` when creating the template. File variables (`file_path`, `file`, `attachment`, or your model's `$file_name` attribute) render the stored file's URL in template text too.
@@ -226,6 +254,7 @@ php artisan vendor:publish --tag="model-notification-config"
 ```
 
 Useful options:
+- `default_receiver`: Receiver class used when none is given (default: `App\Models\User`).
 - `fallback_lang`: Default language if the requested one is missing (default: `ar`).
 - `variables.strict_mode`: Throw exceptions if a variable is missing or undeclared (default: `false`).
 - `variables.fallback_value`: Value used for missing variables in non-strict mode (default: `''`).
@@ -248,7 +277,27 @@ composer update abather/model-notification
 
 If you published `config/model-notification.php` earlier, merge the new `formatters` options documented under [Configuration](#️-configuration). Existing config keys keep working without changes.
 
-### Step 2 — Audit existing templates before deploying
+### Step 2 — Add the receiver column (required)
+
+Version 2.0 reads the new `receiver` column, so run the migration together with the deploy.
+
+1. Back up the `notification_templates` table.
+2. If your user model is not `App\Models\User`, set `default_receiver` in `config/model-notification.php` first. Existing templates get this value.
+3. Publish and run the migration:
+
+```bash
+php artisan vendor:publish --tag="model-notification-migrations"
+php artisan migrate
+```
+
+The migration also adds a unique index on model, language, key, channel, and receiver:
+
+- If you have duplicate templates, it stops before changing anything and lists them. Keep one row of each and run it again.
+- To fit MySQL's index limit, it shortens `model` to 200 characters, `lang` to 20, and `channel` to 50.
+
+If you have a template form (for example in Filament), add a select for `receiver`.
+
+### Step 3 — Audit existing templates before deploying
 
 Saving and updating templates now runs `TemplateValidator`, and rendering blocks undeclared or unsafe variables. Check your existing rows first, for example with `php artisan tinker` or a one-off command:
 
@@ -270,10 +319,10 @@ NotificationTemplate::query()->each(function (NotificationTemplate $template) us
 Fix every reported template before deploying. Common causes:
 
 - Invalid bracket syntax or invalid characters in variable names.
-- Unknown formatter names after `|` (see Step 4).
+- Unknown formatter names after `|` (see Step 5).
 - Variables missing from the model's `$templateVariables` list (only if you also add that list in the same deploy).
 
-### Step 3 — Adopt declared variables (optional, recommended)
+### Step 4 — Adopt declared variables (optional, recommended)
 
 Add `public static array $templateVariables` to each model to lock down what templates can access. Include every base variable your templates use:
 
@@ -293,9 +342,9 @@ class Invoice extends Model implements Notifier
 }
 ```
 
-Declare the base variable for formatted values (`amount`, not `amount|currency`). Existing templates using anything outside the list will fail validation on save and resolve to `variables.fallback_value` at render time; run the audit from Step 2 to spot them. You can enable `variables.strict_mode = true` in staging first to catch missing or undeclared variables at render time.
+Declare the base variable for formatted values (`amount`, not `amount|currency`). Existing templates using anything outside the list will fail validation on save and resolve to `variables.fallback_value` at render time; run the audit from Step 3 to spot them. You can enable `variables.strict_mode = true` in staging first to catch missing or undeclared variables at render time.
 
-### Step 4 — Review templates for behaviour changes
+### Step 5 — Review templates for behaviour changes
 
 | Change | What to do |
 | :--- | :--- |
@@ -303,18 +352,19 @@ Declare the base variable for formatted values (`amount`, not `amount|currency`)
 | `[file]`, `[file_path]`, `[attachment]` now return the file URL | If you need the raw path, add a custom method variable that returns `getFileValue()` (or your own accessor). |
 | Eloquent `Model` methods (`[delete()]`, `[save()]`, `[update()]`, ...) are always blocked | Replace them with your own model methods and declare them in `$templateVariables`. |
 | Resolved values are not re-scanned for variables | Templates relying on a value such as a client name containing `[id]` to expand further must be changed so the final text is stored directly. |
-| Saving/updating templates now validates them | Fix every error from Step 2 before deploying; `TemplateMessage::save()` / `update()` and `TemplateService::createTemplate()` / `updateTemplate()` throw `TemplateValidationException`. |
+| Saving/updating templates now validates them | Fix every error from Step 3 before deploying; `TemplateMessage::save()` / `update()` and `TemplateService::createTemplate()` / `updateTemplate()` throw `TemplateValidationException`. |
 | Templates are cached once per request or queued job | Saves and deletes through Eloquent flush the store automatically. After bulk query-builder updates, call `app(\Abather\ModelNotification\Support\TemplateStore::class)->flush()`. |
 
 Note on files: `getFilePath()` and `getFileObject()` now read the path from the attribute named by `file_name` / `static::$file_name` (previously the attribute *name* was passed to `Storage`). Update any custom override that still assumes the old behaviour.
 
-### Step 5 — Update custom implementations and overrides
+### Step 6 — Update custom implementations and overrides
 
+- Custom `TemplateCacheInterface` / `TemplateRepositoryInterface` implementations: add `Model|string|null $receiver = null` as the last parameter of `findByKey()` and `exists()`, and filter by it.
 - Custom `TemplateCacheInterface` / `TemplateRepositoryInterface` implementations: widen `$lang` and `$channel` in `findByKey()` and `exists()` to `string|BackedEnum`, and normalize with `Abather\ModelNotification\Support\Normalizer::string($lang)` if needed.
 - Custom subclasses overriding `TemplateValidator::validate()` or `TemplateService::validateTemplate()`: widen `$model` to `Model|string|null`.
 - Custom `getFilePath()` / `getFileObject()` overrides: make sure they return the URL/object for the model's actual file attribute (the defaults now use `getFileValue()`).
 
-### Step 6 — Clear caches and verify
+### Step 7 — Clear caches and verify
 
 ```bash
 php artisan config:clear
@@ -322,7 +372,7 @@ php artisan cache:clear
 composer test
 ```
 
-Smoke-test rendering for each channel and language you use. If you need to roll back, revert the package version.
+Smoke-test rendering for each channel and language you use. If you need to roll back, delete the templates of non-default receivers, then revert the package version; older versions ignore the `receiver` column.
 
 ---
 ## 🧪 Testing

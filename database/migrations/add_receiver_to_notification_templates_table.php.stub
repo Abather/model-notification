@@ -1,0 +1,81 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\Schema\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // Checked before any schema change: MySQL can't roll back a half-finished migration.
+        $duplicates = DB::table('notification_templates')
+            ->select('model', 'lang', 'key', 'channel')
+            ->groupBy('model', 'lang', 'key', 'channel')
+            ->havingRaw('COUNT(*) > 1')
+            ->get();
+
+        if ($duplicates->isNotEmpty()) {
+            throw new RuntimeException(
+                'Remove duplicate notification templates before migrating: '.$duplicates->toJson()
+            );
+        }
+
+        // hasIndex() is missing from early Laravel 10 releases.
+        if (method_exists(Builder::class, 'hasIndex')
+            && Schema::hasIndex('notification_templates', 'templates_unique_keys')) {
+            Schema::table('notification_templates', function (Blueprint $table) {
+                $table->dropUnique('templates_unique_keys');
+            });
+        }
+
+        $this->useNativeSchemaOperations();
+
+        // Shorter columns keep the unique index under MySQL's 3072 byte limit.
+        // SQLite doesn't enforce string lengths, so there is nothing to change there.
+        if (DB::getDriverName() !== 'sqlite') {
+            Schema::table('notification_templates', function (Blueprint $table) {
+                $table->string('model', 200)->change();
+                $table->string('lang', 20)->default('ar')->change();
+                $table->string('channel', 50)->change();
+            });
+        }
+
+        // The default also fills existing rows. It is quoted by PDO because MySQL
+        // treats the backslashes of a class name as escape characters.
+        Schema::table('notification_templates', function (Blueprint $table) {
+            $table->string('receiver', 200)
+                ->default(DB::raw(DB::getPdo()->quote(config('model-notification.default_receiver'))))
+                ->after('model');
+        });
+
+        Schema::table('notification_templates', function (Blueprint $table) {
+            $table->unique(['model', 'lang', 'key', 'channel', 'receiver'], 'templates_receiver_unique');
+        });
+    }
+
+    public function down(): void
+    {
+        $this->useNativeSchemaOperations();
+
+        Schema::table('notification_templates', function (Blueprint $table) {
+            $table->dropUnique('templates_receiver_unique');
+        });
+
+        Schema::table('notification_templates', function (Blueprint $table) {
+            $table->dropColumn('receiver');
+        });
+    }
+
+    /**
+     * Laravel 10 only: change and drop columns without doctrine/dbal.
+     */
+    private function useNativeSchemaOperations(): void
+    {
+        if (method_exists(Builder::class, 'useNativeSchemaOperationsIfPossible')) {
+            Builder::useNativeSchemaOperationsIfPossible();
+        }
+    }
+};
