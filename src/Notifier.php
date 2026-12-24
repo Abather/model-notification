@@ -3,6 +3,7 @@
 namespace Abather\ModelNotification;
 
 use Abather\ModelNotification\Models\NotificationTemplate;
+use Abather\ModelNotification\Support\TemplateStore;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -18,21 +19,10 @@ trait Notifier
 
     public static function getTemplateMessage($key, $lang, $channel): ?NotificationTemplate
     {
-        $template = self::notificationTemplates()
-            ->forKey($key)
-            ->forChannel($channel)
-            ->forLang($lang)
-            ->first();
+        $store = app(TemplateStore::class);
 
-        if (blank($template)) {
-            $template = self::notificationTemplates()
-                ->forKey($key)
-                ->forChannel($channel)
-                ->forLang(config("model-notification.fallback_lang"))
-                ->first();
-        }
-
-        return $template;
+        return $store->find(self::class, $key, $lang, $channel)
+            ?? $store->find(self::class, $key, config("model-notification.fallback_lang"), $channel);
     }
 
     public static function getTemplateMessages()

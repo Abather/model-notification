@@ -3,6 +3,7 @@
 namespace Abather\ModelNotification\Models;
 
 use Abather\ModelNotification\Exceptions\DuplicatedTemplateException;
+use Abather\ModelNotification\Support\TemplateStore;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -43,6 +44,9 @@ class NotificationTemplate extends Model
 
     protected static function booted()
     {
+        static::saved(fn () => app(TemplateStore::class)->flush());
+        static::deleted(fn () => app(TemplateStore::class)->flush());
+
         static::creating(function (NotificationTemplate $template) {
             throw_if(
                 self::templateExists($template->model, $template->key, $template->lang, $template->channel),

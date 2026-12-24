@@ -55,7 +55,7 @@ class MethodVariableResolver implements VariableResolverInterface
         }
 
         // Check if method is whitelisted
-        if (!$this->isMethodWhitelisted($methodName)) {
+        if (method_exists(Model::class, $methodName) || !$this->isMethodWhitelisted($methodName)) {
             $strictMode = config('model-notification.variables.strict_mode', false);
 
             if ($strictMode) {

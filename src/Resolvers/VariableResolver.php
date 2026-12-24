@@ -37,10 +37,6 @@ class VariableResolver
     {
         $this->resolutionStack = [];
 
-        $variable = $this->getNextVariable($template);
-        $iterations = 0;
-        $maxIterations = 100; // Safeguard
-
         $starter = (string) config('model-notification.variables.starter', '[');
         $ender = (string) config('model-notification.variables.ender', ']');
 
@@ -48,23 +44,16 @@ class VariableResolver
             return $template;
         }
 
-        while ($variable !== null && $iterations < $maxIterations) {
-            $resolvedValue = $this->resolveVariable($variable, $model, $key, $lang, $channel);
-            $template = str_replace($starter . $variable . $ender, $resolvedValue, $template);
+        $values = [];
 
-            $variable = $this->getNextVariable($template);
-            $iterations++;
-        }
-
-        if ($iterations >= $maxIterations) {
-            Log::warning("Maximum variable resolution iterations ({$maxIterations}) exceeded for template", [
-                'template_key' => $key,
-                'lang' => $lang,
-                'channel' => $channel,
-            ]);
-        }
-
-        return $template;
+        // One pass: resolved values are data and are never scanned for more variables.
+        return preg_replace_callback(
+            '/' . preg_quote($starter, '/') . '(.*?)' . preg_quote($ender, '/') . '/s',
+            function (array $match) use (&$values, $model, $key, $lang, $channel) {
+                return $values[$match[1]] ??= $this->resolveVariable($match[1], $model, $key, $lang, $channel);
+            },
+            $template
+        );
     }
 
     /**
@@ -124,29 +113,6 @@ class VariableResolver
             array_pop($this->resolutionStack);
             throw $e;
         }
-    }
-
-    /**
-     * Get the next variable from the template.
-     */
-    protected function getNextVariable(string $template): ?string
-    {
-        $starter = config('model-notification.variables.starter', '[');
-        $ender = config('model-notification.variables.ender', ']');
-
-        $starterPos = strpos($template, $starter);
-        if ($starterPos === false) {
-            return null;
-        }
-
-        $enderPos = strpos($template, $ender, $starterPos);
-        if ($enderPos === false) {
-            return null;
-        }
-
-        $variable = substr($template, $starterPos + strlen($starter), $enderPos - $starterPos - strlen($starter));
-
-        return $variable;
     }
 
     /**
