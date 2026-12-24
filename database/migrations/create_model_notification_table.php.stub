@@ -21,8 +21,6 @@ return new class extends Migration
             $table->json("prob")
                 ->nullable();
             $table->timestamps();
-
-            $table->unique(["model", "lang", "key", "channel"], "templates_unique_keys");
         });
     }
 };

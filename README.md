@@ -248,52 +248,7 @@ composer update abather/model-notification
 
 If you published `config/model-notification.php` earlier, merge the new `formatters` options documented under [Configuration](#️-configuration). Existing config keys keep working without changes.
 
-### Step 2 — Remove duplicate templates and add the unique index
-
-If your `notification_templates` migration was published before this release, it does not have the new unique index. Find duplicate rows first:
-
-```php
-use Illuminate\Support\Facades\DB;
-
-DB::table('notification_templates')
-    ->select('model', 'lang', 'key', 'channel', DB::raw('COUNT(*) as total'))
-    ->groupBy('model', 'lang', 'key', 'channel')
-    ->having('total', '>', 1)
-    ->get();
-```
-
-Keep the row you want for each combination, delete the rest, then add a migration:
-
-```bash
-php artisan make:migration add_unique_index_to_notification_templates_table
-```
-
-```php
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
-
-return new class extends Migration
-{
-    public function up(): void
-    {
-        Schema::table('notification_templates', function (Blueprint $table) {
-            $table->unique(['model', 'lang', 'key', 'channel'], 'templates_unique_keys');
-        });
-    }
-
-    public function down(): void
-    {
-        Schema::table('notification_templates', function (Blueprint $table) {
-            $table->dropUnique('templates_unique_keys');
-        });
-    }
-};
-```
-
-Run `php artisan migrate`. Fresh installs receive this index from the package migration automatically.
-
-### Step 3 — Audit existing templates before deploying
+### Step 2 — Audit existing templates before deploying
 
 Saving and updating templates now runs `TemplateValidator`, and rendering blocks undeclared or unsafe variables. Check your existing rows first, for example with `php artisan tinker` or a one-off command:
 
@@ -315,10 +270,10 @@ NotificationTemplate::query()->each(function (NotificationTemplate $template) us
 Fix every reported template before deploying. Common causes:
 
 - Invalid bracket syntax or invalid characters in variable names.
-- Unknown formatter names after `|` (see Step 5).
+- Unknown formatter names after `|` (see Step 4).
 - Variables missing from the model's `$templateVariables` list (only if you also add that list in the same deploy).
 
-### Step 4 — Adopt declared variables (optional, recommended)
+### Step 3 — Adopt declared variables (optional, recommended)
 
 Add `public static array $templateVariables` to each model to lock down what templates can access. Include every base variable your templates use:
 
@@ -338,9 +293,9 @@ class Invoice extends Model implements Notifier
 }
 ```
 
-Declare the base variable for formatted values (`amount`, not `amount|currency`). Existing templates using anything outside the list will fail validation on save and resolve to `variables.fallback_value` at render time; run the audit from Step 3 to spot them. You can enable `variables.strict_mode = true` in staging first to catch missing or undeclared variables at render time.
+Declare the base variable for formatted values (`amount`, not `amount|currency`). Existing templates using anything outside the list will fail validation on save and resolve to `variables.fallback_value` at render time; run the audit from Step 2 to spot them. You can enable `variables.strict_mode = true` in staging first to catch missing or undeclared variables at render time.
 
-### Step 5 — Review templates for behaviour changes
+### Step 4 — Review templates for behaviour changes
 
 | Change | What to do |
 | :--- | :--- |
@@ -348,18 +303,18 @@ Declare the base variable for formatted values (`amount`, not `amount|currency`)
 | `[file]`, `[file_path]`, `[attachment]` now return the file URL | If you need the raw path, add a custom method variable that returns `getFileValue()` (or your own accessor). |
 | Eloquent `Model` methods (`[delete()]`, `[save()]`, `[update()]`, ...) are always blocked | Replace them with your own model methods and declare them in `$templateVariables`. |
 | Resolved values are not re-scanned for variables | Templates relying on a value such as a client name containing `[id]` to expand further must be changed so the final text is stored directly. |
-| Saving/updating templates now validates them | Fix every error from Step 3 before deploying; `TemplateMessage::save()` / `update()` and `TemplateService::createTemplate()` / `updateTemplate()` throw `TemplateValidationException`. |
+| Saving/updating templates now validates them | Fix every error from Step 2 before deploying; `TemplateMessage::save()` / `update()` and `TemplateService::createTemplate()` / `updateTemplate()` throw `TemplateValidationException`. |
 | Templates are cached once per request or queued job | Saves and deletes through Eloquent flush the store automatically. After bulk query-builder updates, call `app(\Abather\ModelNotification\Support\TemplateStore::class)->flush()`. |
 
 Note on files: `getFilePath()` and `getFileObject()` now read the path from the attribute named by `file_name` / `static::$file_name` (previously the attribute *name* was passed to `Storage`). Update any custom override that still assumes the old behaviour.
 
-### Step 6 — Update custom implementations and overrides
+### Step 5 — Update custom implementations and overrides
 
 - Custom `TemplateCacheInterface` / `TemplateRepositoryInterface` implementations: widen `$lang` and `$channel` in `findByKey()` and `exists()` to `string|BackedEnum`, and normalize with `Abather\ModelNotification\Support\Normalizer::string($lang)` if needed.
 - Custom subclasses overriding `TemplateValidator::validate()` or `TemplateService::validateTemplate()`: widen `$model` to `Model|string|null`.
 - Custom `getFilePath()` / `getFileObject()` overrides: make sure they return the URL/object for the model's actual file attribute (the defaults now use `getFileValue()`).
 
-### Step 7 — Clear caches and verify
+### Step 6 — Clear caches and verify
 
 ```bash
 php artisan config:clear
@@ -367,7 +322,7 @@ php artisan cache:clear
 composer test
 ```
 
-Smoke-test rendering for each channel and language you use. If you need to roll back, revert the package version; the added `templates_unique_keys` index is harmless to older code and can stay, or you can drop it with `php artisan migrate:rollback --step=1` if you added it as its own migration.
+Smoke-test rendering for each channel and language you use. If you need to roll back, revert the package version.
 
 ---
 ## 🧪 Testing
