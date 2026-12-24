@@ -2,6 +2,8 @@
 
 namespace Abather\ModelNotification\Contracts;
 
+use BackedEnum;
+
 use Abather\ModelNotification\Models\NotificationTemplate;
 use Illuminate\Database\Eloquent\Collection;
 use Abather\ModelNotification\DTOs\TemplateDTO;
@@ -17,7 +19,7 @@ interface TemplateCacheInterface
      * @param string $model
      * @return NotificationTemplate|null
      */
-    public function findByKey(string $key, string $lang, string $channel, string $model): ?NotificationTemplate;
+    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model): ?NotificationTemplate;
 
     /**
      * Find all templates for a specific model.
@@ -61,7 +63,7 @@ interface TemplateCacheInterface
      * @param string $channel
      * @return bool
      */
-    public function exists(string $model, string $key, string $lang, string $channel): bool;
+    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool;
 
     /**
      * Clear cache for a specific model.

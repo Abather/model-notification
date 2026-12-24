@@ -27,6 +27,8 @@ class ModelNotificationServiceProvider extends PackageServiceProvider
 
     public function registeringPackage(): void
     {
+        $this->app->scoped(Support\TemplateStore::class);
+
         // Bind interfaces to implementations
         $this->app->bind(TemplateRepositoryInterface::class, TemplateRepository::class);
         $this->app->bind(TemplateCacheInterface::class, function ($app) {

@@ -3,7 +3,8 @@
 namespace Abather\ModelNotification;
 
 use Abather\ModelNotification\Models\NotificationTemplate;
-use Illuminate\Support\Facades\File;
+use Abather\ModelNotification\Support\Normalizer;
+use Abather\ModelNotification\Support\TemplateStore;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -18,21 +19,12 @@ trait Notifier
 
     public static function getTemplateMessage($key, $lang, $channel): ?NotificationTemplate
     {
-        $template = self::notificationTemplates()
-            ->forKey($key)
-            ->forChannel($channel)
-            ->forLang($lang)
-            ->first();
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+        $store = app(TemplateStore::class);
 
-        if (blank($template)) {
-            $template = self::notificationTemplates()
-                ->forKey($key)
-                ->forChannel($channel)
-                ->forLang(config("model-notification.fallback_lang"))
-                ->first();
-        }
-
-        return $template;
+        return $store->find(self::class, $key, $lang, $channel)
+            ?? $store->find(self::class, $key, config("model-notification.fallback_lang"), $channel);
     }
 
     public static function getTemplateMessages()
@@ -47,6 +39,9 @@ trait Notifier
 
     public function getTemplateMessageText($key, $lang, $channel): string
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $template = self::getTemplateMessage($key, $lang, $channel);
 
         if (blank($template)) {
@@ -58,6 +53,9 @@ trait Notifier
 
     public function getTemplateMessageProb($key, $lang, $channel, $prob = null): array|string
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $template = self::getTemplateMessage($key, $lang, $channel);
 
         if (blank($template)) {
@@ -91,6 +89,9 @@ trait Notifier
 
     public function getFile($key, $lang, $channel, $file_path = true): ?string
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $template = self::getTemplateMessage($key, $lang, $channel);
 
         if (!$template || !$template->with_file) {
@@ -106,6 +107,9 @@ trait Notifier
 
     public function replaceVariables($text, $key, $lang, $channel): string
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         $resolver = new \Abather\ModelNotification\Resolvers\VariableResolver([
             new \Abather\ModelNotification\Resolvers\SimpleVariableResolver(),
             new \Abather\ModelNotification\Resolvers\RelationshipVariableResolver(),
@@ -115,16 +119,46 @@ trait Notifier
         return $resolver->resolve($text, $this, $key, $lang, $channel);
     }
 
+    /**
+     * Resolve a file variable such as [file_path] to the stored file URL.
+     */
+    public function resolveFileVariable($variable): string
+    {
+        if (self::preventIncludingFile()) {
+            return (string) config("model-notification.variables.fallback_value", "");
+        }
+
+        return $this->getFilePath();
+    }
+
     public function getFilePath(): string
     {
-        return Storage::url($this->getFileName());
+        $path = $this->getFileValue();
+
+        return $path === "" ? "" : Storage::url($path);
     }
 
     public function getFileObject()
     {
-        return Storage::get($this->getFileName());
+        $path = $this->getFileValue();
+
+        return $path === "" ? null : Storage::get($path);
     }
 
+    /**
+     * The stored file path from the configured attribute (config file_name or static $file_name).
+     */
+    public function getFileValue(): string
+    {
+        $attribute = $this->getFileName();
+        $value = $this->getAttribute($attribute);
+
+        return filled($value) ? (string) $value : "";
+    }
+
+    /**
+     * The attribute name on the model that stores the file path.
+     */
     public function getFileName(): string
     {
         if (isset(static::$file_name)) {
@@ -132,6 +166,64 @@ trait Notifier
         }
 
         return config("model-notification.file_name");
+    }
+
+    /**
+     * Variables declared on the model via public static $templateVariables.
+     * Both a plain list and a ['variable' => 'Label'] map are supported.
+     *
+     * @return array<int, string>
+     */
+    public static function getTemplateVariables(): array
+    {
+        $variables = self::rawTemplateVariables();
+
+        if ($variables === []) {
+            return [];
+        }
+
+        return array_is_list($variables) ? array_values($variables) : array_keys($variables);
+    }
+
+    /**
+     * Options keyed by variable name, ready to feed a Filament variable picker.
+     *
+     * @return array<string, string>
+     */
+    public static function getTemplateVariableOptions(): array
+    {
+        $variables = self::rawTemplateVariables();
+
+        if ($variables === []) {
+            return [];
+        }
+
+        if (array_is_list($variables)) {
+            return array_combine($variables, $variables);
+        }
+
+        return $variables;
+    }
+
+    /**
+     * Whether the model declares a $templateVariables whitelist.
+     */
+    public static function hasDeclaredTemplateVariables(): bool
+    {
+        return property_exists(static::class, "templateVariables")
+            && is_array(static::$templateVariables);
+    }
+
+    /**
+     * @return array<int|string, string>
+     */
+    protected static function rawTemplateVariables(): array
+    {
+        if (!self::hasDeclaredTemplateVariables()) {
+            return [];
+        }
+
+        return static::$templateVariables;
     }
 
     public static function getVariableStarter(): string
@@ -168,7 +260,7 @@ trait Notifier
             $file_variables = config("model-notification.file_variables");
         }
 
-        return in_array($variable, $file_variables);
+        return in_array($variable, $file_variables, true);
     }
 
     public static function isRelationshipVariable($variable): bool

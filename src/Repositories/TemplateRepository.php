@@ -7,6 +7,8 @@ use Abather\ModelNotification\Exceptions\TemplateNotFoundException;
 use Abather\ModelNotification\Exceptions\DuplicatedTemplateException;
 use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\DTOs\TemplateDTO;
+use Abather\ModelNotification\Support\Normalizer;
+use BackedEnum;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -18,8 +20,11 @@ class TemplateRepository implements TemplateRepositoryInterface
     /**
      * Find a template by key, language, channel, and model.
      */
-    public function findByKey(string $key, string $lang, string $channel, string $model): ?NotificationTemplate
+    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model): ?NotificationTemplate
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         try {
             return NotificationTemplate::query()
                 ->forModel($model)
@@ -170,8 +175,11 @@ class TemplateRepository implements TemplateRepositoryInterface
     /**
      * Check if a template exists.
      */
-    public function exists(string $model, string $key, string $lang, string $channel): bool
+    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         return NotificationTemplate::query()
             ->forModel($model)
             ->forKey($key)

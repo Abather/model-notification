@@ -46,7 +46,7 @@ class RelationshipVariableResolver implements VariableResolverInterface
             $relationName = array_shift($parts);
 
             // Check if relationship exists on model
-            if (!method_exists($currentModel, $relationName) && !isset($currentModel->{$relationName})) {
+            if (method_exists(Model::class, $relationName) || (!method_exists($currentModel, $relationName) && !isset($currentModel->{$relationName}))) {
                 $strictMode = config('model-notification.variables.strict_mode', false);
 
                 if ($strictMode) {

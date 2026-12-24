@@ -2,6 +2,8 @@
 
 namespace Abather\ModelNotification\DTOs;
 
+use Abather\ModelNotification\Support\Normalizer;
+
 class TemplateDTO
 {
     public function __construct(
@@ -25,8 +27,8 @@ class TemplateDTO
             id: null,
             model: $data['model'],
             key: $data['key'],
-            lang: $data['lang'],
-            channel: $data['channel'],
+            lang: Normalizer::string($data['lang']),
+            channel: Normalizer::string($data['channel']),
             template: $data['template'],
             withFile: $data['with_file'] ?? false,
             prob: $data['prob'] ?? null,
@@ -42,8 +44,8 @@ class TemplateDTO
             id: $id,
             model: $data['model'] ?? '',
             key: $data['key'] ?? '',
-            lang: $data['lang'] ?? '',
-            channel: $data['channel'] ?? '',
+            lang: Normalizer::string($data['lang'] ?? ''),
+            channel: Normalizer::string($data['channel'] ?? ''),
             template: $data['template'] ?? '',
             withFile: $data['with_file'] ?? false,
             prob: $data['prob'] ?? null,

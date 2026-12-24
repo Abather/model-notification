@@ -7,6 +7,8 @@ use Abather\ModelNotification\Contracts\TemplateRepositoryInterface;
 use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\DTOs\TemplateDTO;
 use Abather\ModelNotification\Exceptions\CacheException;
+use Abather\ModelNotification\Support\Normalizer;
+use BackedEnum;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -32,8 +34,11 @@ class TemplateCache implements TemplateCacheInterface
     /**
      * Find a template by key, language, channel, and model.
      */
-    public function findByKey(string $key, string $lang, string $channel, string $model): ?NotificationTemplate
+    public function findByKey(string $key, string|BackedEnum $lang, string|BackedEnum $channel, string $model): ?NotificationTemplate
     {
+        $lang = Normalizer::string($lang);
+        $channel = Normalizer::string($channel);
+
         if (!config('model-notification.cache.enabled', true)) {
             return $this->repository->findByKey($key, $lang, $channel, $model);
         }
@@ -163,9 +168,9 @@ class TemplateCache implements TemplateCacheInterface
     /**
      * Check if a template exists.
      */
-    public function exists(string $model, string $key, string $lang, string $channel): bool
+    public function exists(string $model, string $key, string|BackedEnum $lang, string|BackedEnum $channel): bool
     {
-        return $this->repository->exists($model, $key, $lang, $channel);
+        return $this->repository->exists($model, $key, Normalizer::string($lang), Normalizer::string($channel));
     }
 
     /**

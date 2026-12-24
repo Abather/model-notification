@@ -4,7 +4,10 @@ namespace Abather\ModelNotification;
 
 use Abather\ModelNotification\Exceptions\DataMissingException;
 use Abather\ModelNotification\Exceptions\DuplicatedTemplateException;
+use Abather\ModelNotification\Exceptions\TemplateValidationException;
 use Abather\ModelNotification\Models\NotificationTemplate;
+use Abather\ModelNotification\Support\Normalizer;
+use Abather\ModelNotification\Validators\TemplateValidator;
 
 class TemplateMessage
 {
@@ -61,7 +64,7 @@ class TemplateMessage
 
     public function lang($lang): self
     {
-        $this->lang = $lang;
+        $this->lang = Normalizer::value($lang);
         return $this;
     }
 
@@ -73,7 +76,7 @@ class TemplateMessage
 
     public function channel($channel): self
     {
-        $this->channel = $channel;
+        $this->channel = Normalizer::value($channel);
         return $this;
     }
 
@@ -114,6 +117,7 @@ class TemplateMessage
     public function update(): NotificationTemplate
     {
         if (filled($this->text)) {
+            $this->validateTemplate((string) $this->text, $this->templateMessage->model);
             $this->templateMessage->template = $this->text;
         }
 
@@ -144,6 +148,25 @@ class TemplateMessage
         $missing = $this->getMissingFields();
         if (!empty($missing)) {
             throw new DataMissingException($missing);
+        }
+
+        $this->validateTemplate((string) $this->text, $this->model);
+    }
+
+    /**
+     * Validate template syntax, formatters, and declared variables.
+     */
+    protected function validateTemplate(string $text, mixed $model): void
+    {
+        $validatorModel = ($model instanceof \Illuminate\Database\Eloquent\Model || is_string($model)) ? $model : null;
+
+        $result = (new TemplateValidator())->validate($text, $validatorModel);
+
+        if (!$result->isValid()) {
+            throw new TemplateValidationException(
+                $result->getErrors(),
+                $result->getWarnings()
+            );
         }
     }
 
