@@ -236,6 +236,40 @@ Useful options:
 
 ---
 
+## ⚠️ Upgrade Notes (Breaking Changes)
+
+Before upgrading, review these behaviour changes:
+
+### Template validation now runs on save
+Saving or updating a template through `TemplateMessage` (`save()` / `update()`) or `TemplateService` (`createTemplate()` / `updateTemplate()`) now runs `TemplateValidator` and throws `TemplateValidationException` for invalid syntax, unknown formatters, or undeclared variables. Previously `TemplateMessage` only checked required fields and duplicates. Run existing templates through `TemplateValidator` / `validateTemplate()` before deploying and fix any that fail.
+
+### Declared variables are enforced
+If a model declares `public static array $templateVariables`, any variable not in that list is rejected when the template is saved and resolves to `variables.fallback_value` (or throws `VariableResolutionException` in strict mode) at render time. Check existing templates against the list before adding it to a model, and include every base variable you use (formatters are applied after the base variable, so declare `amount`, not `amount|currency`).
+
+### Formatter syntax uses `|`
+Anything after `|` inside a variable is now treated as a formatter chain (`[amount|currency]`). Unknown formatters are rejected by validation and fall back at runtime. Templates that contain a literal `|` inside brackets must be updated so the text is not parsed as a formatter.
+
+### Resolved values are not re-scanned
+Variables are resolved in a single pass. If a model value contains template syntax (for example a client name literally equal to `[id]`), it is output as-is instead of being expanded. This closes the path where stored data could trigger further variable or method resolution.
+
+### Eloquent Model methods cannot be called from templates
+Method variables that exist on `Illuminate\Database\Eloquent\Model` (such as `[delete()]`, `[save()]`, `[update()]`) are always blocked, even when `allow_method_calls` is `true` and `whitelisted_methods` contains `*`. Use declared variables or your own model methods for anything a template needs.
+
+### File variables and `getFilePath()`
+File variables (`file`, `file_path`, `attachment`, configurable via `file_variables`) now always resolve to the file URL (`Storage::url(...)`) instead of the raw attribute value. `getFilePath()` and `getFileObject()` now read the path from the attribute named by `file_name` / `static::$file_name` (previously the attribute *name* was passed to `Storage`). If you relied on `[file]` returning the raw path, use a custom variable/method or `getFileValue()`.
+
+### Templates are cached per request
+Templates are loaded once per request or queued job through a scoped `TemplateStore`. Saves and deletes through Eloquent flush it automatically, but bulk updates through the query builder (`NotificationTemplate::query()->update(...)`) bypass model events and may keep serving the old template for the rest of that request/job.
+
+### Migration adds a unique key
+The published migration now adds a unique index on `(model, lang, key, channel)` named `templates_unique_keys`. Remove duplicate template rows before running it, or the migration will fail.
+
+### Interface and method signature changes
+- `TemplateCacheInterface` and `TemplateRepositoryInterface` `findByKey()` / `exists()` now accept `string|BackedEnum` for `$lang` and `$channel`. Custom implementations of these interfaces must widen their parameter types to `string|BackedEnum` too.
+- `TemplateValidator::validate()` and `TemplateService::validateTemplate()` now accept `Model|string|null` for `$model`. Update custom subclasses or overrides accordingly.
+
+---
+
 ## 🧪 Testing
 
 We use **Pest** for testing. Run the suite to ensure everything is working correctly.
