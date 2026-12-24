@@ -3,8 +3,13 @@
 namespace Abather\ModelNotification;
 
 use Abather\ModelNotification\Models\NotificationTemplate;
+use Abather\ModelNotification\Resolvers\MethodVariableResolver;
+use Abather\ModelNotification\Resolvers\RelationshipVariableResolver;
+use Abather\ModelNotification\Resolvers\SimpleVariableResolver;
+use Abather\ModelNotification\Resolvers\VariableResolver;
 use Abather\ModelNotification\Support\Normalizer;
 use Abather\ModelNotification\Support\TemplateStore;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -17,14 +22,14 @@ trait Notifier
             ->preventIncludingFile(self::preventIncludingFile());
     }
 
-    public static function getTemplateMessage($key, $lang, $channel): ?NotificationTemplate
+    public static function getTemplateMessage($key, $lang, $channel, Model|string|null $receiver = null): ?NotificationTemplate
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
         $store = app(TemplateStore::class);
 
-        return $store->find(self::class, $key, $lang, $channel)
-            ?? $store->find(self::class, $key, config("model-notification.fallback_lang"), $channel);
+        return $store->find(self::class, $key, $lang, $channel, $receiver)
+            ?? $store->find(self::class, $key, config('model-notification.fallback_lang'), $channel, $receiver);
     }
 
     public static function getTemplateMessages()
@@ -37,26 +42,26 @@ trait Notifier
         return NotificationTemplate::forModel(self::class);
     }
 
-    public function getTemplateMessageText($key, $lang, $channel): string
+    public function getTemplateMessageText($key, $lang, $channel, Model|string|null $receiver = null): string
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $template = self::getTemplateMessage($key, $lang, $channel);
+        $template = self::getTemplateMessage($key, $lang, $channel, $receiver);
 
         if (blank($template)) {
-            return "";
+            return '';
         }
 
         return $this->replaceVariables($template->template, $key, $lang, $channel);
     }
 
-    public function getTemplateMessageProb($key, $lang, $channel, $prob = null): array|string
+    public function getTemplateMessageProb($key, $lang, $channel, $prob = null, Model|string|null $receiver = null): array|string
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $template = self::getTemplateMessage($key, $lang, $channel);
+        $template = self::getTemplateMessage($key, $lang, $channel, $receiver);
 
         if (blank($template)) {
             return [];
@@ -69,8 +74,8 @@ trait Notifier
         $template_probs = $template->prob;
 
         if (filled($prob)) {
-            if (!array_key_exists($prob, $template_probs)) {
-                return "";
+            if (! array_key_exists($prob, $template_probs)) {
+                return '';
             }
 
             $template_probs = $template_probs[$prob];
@@ -87,14 +92,14 @@ trait Notifier
         return $probs;
     }
 
-    public function getFile($key, $lang, $channel, $file_path = true): ?string
+    public function getFile($key, $lang, $channel, $file_path = true, Model|string|null $receiver = null): ?string
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $template = self::getTemplateMessage($key, $lang, $channel);
+        $template = self::getTemplateMessage($key, $lang, $channel, $receiver);
 
-        if (!$template || !$template->with_file) {
+        if (! $template || ! $template->with_file) {
             return null;
         }
 
@@ -110,10 +115,10 @@ trait Notifier
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $resolver = new \Abather\ModelNotification\Resolvers\VariableResolver([
-            new \Abather\ModelNotification\Resolvers\SimpleVariableResolver(),
-            new \Abather\ModelNotification\Resolvers\RelationshipVariableResolver(),
-            new \Abather\ModelNotification\Resolvers\MethodVariableResolver(),
+        $resolver = new VariableResolver([
+            new SimpleVariableResolver,
+            new RelationshipVariableResolver,
+            new MethodVariableResolver,
         ]);
 
         return $resolver->resolve($text, $this, $key, $lang, $channel);
@@ -125,7 +130,7 @@ trait Notifier
     public function resolveFileVariable($variable): string
     {
         if (self::preventIncludingFile()) {
-            return (string) config("model-notification.variables.fallback_value", "");
+            return (string) config('model-notification.variables.fallback_value', '');
         }
 
         return $this->getFilePath();
@@ -135,14 +140,14 @@ trait Notifier
     {
         $path = $this->getFileValue();
 
-        return $path === "" ? "" : Storage::url($path);
+        return $path === '' ? '' : Storage::url($path);
     }
 
     public function getFileObject()
     {
         $path = $this->getFileValue();
 
-        return $path === "" ? null : Storage::get($path);
+        return $path === '' ? null : Storage::get($path);
     }
 
     /**
@@ -153,7 +158,7 @@ trait Notifier
         $attribute = $this->getFileName();
         $value = $this->getAttribute($attribute);
 
-        return filled($value) ? (string) $value : "";
+        return filled($value) ? (string) $value : '';
     }
 
     /**
@@ -165,7 +170,7 @@ trait Notifier
             return static::$file_name;
         }
 
-        return config("model-notification.file_name");
+        return config('model-notification.file_name');
     }
 
     /**
@@ -210,7 +215,7 @@ trait Notifier
      */
     public static function hasDeclaredTemplateVariables(): bool
     {
-        return property_exists(static::class, "templateVariables")
+        return property_exists(static::class, 'templateVariables')
             && is_array(static::$templateVariables);
     }
 
@@ -219,7 +224,7 @@ trait Notifier
      */
     protected static function rawTemplateVariables(): array
     {
-        if (!self::hasDeclaredTemplateVariables()) {
+        if (! self::hasDeclaredTemplateVariables()) {
             return [];
         }
 
@@ -228,17 +233,17 @@ trait Notifier
 
     public static function getVariableStarter(): string
     {
-        return config("model-notification.variable_starter", "[");
+        return config('model-notification.variable_starter', '[');
     }
 
     public static function getVariableEnder(): string
     {
-        return config("model-notification.variable_ender", "]");
+        return config('model-notification.variable_ender', ']');
     }
 
     public static function getRelationVariableSymbol(): string
     {
-        return config("model-notification.relationship_variable_symbol", "->");
+        return config('model-notification.relationship_variable_symbol', '->');
     }
 
     public static function preventIncludingFile(): bool
@@ -246,7 +251,7 @@ trait Notifier
         if (isset(static::$prevent_including_file)) {
             $prevent = static::$prevent_including_file;
         } else {
-            $prevent = config("model-notification.prevent_including_file");
+            $prevent = config('model-notification.prevent_including_file');
         }
 
         return $prevent;
@@ -257,7 +262,7 @@ trait Notifier
         if (isset(static::$file_variables)) {
             $file_variables = static::$file_variables;
         } else {
-            $file_variables = config("model-notification.file_variables");
+            $file_variables = config('model-notification.file_variables');
         }
 
         return in_array($variable, $file_variables, true);
@@ -265,7 +270,7 @@ trait Notifier
 
     public static function isRelationshipVariable($variable): bool
     {
-        if (!Str::contains($variable, self::getRelationVariableSymbol())) {
+        if (! Str::contains($variable, self::getRelationVariableSymbol())) {
             return false;
         }
 
@@ -273,6 +278,6 @@ trait Notifier
             return false;
         }
 
-        return !Str::endsWith($variable, self::getRelationVariableSymbol());
+        return ! Str::endsWith($variable, self::getRelationVariableSymbol());
     }
 }

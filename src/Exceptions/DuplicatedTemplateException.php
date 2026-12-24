@@ -11,7 +11,8 @@ class DuplicatedTemplateException extends ModelNotificationException
         string $key,
         string $lang,
         string $channel,
-        ?Throwable $previous = null
+        ?Throwable $previous = null,
+        ?string $receiver = null
     ) {
         $message = sprintf(
             'Template already exists for model "%s" with key "%s", language "%s", and channel "%s".',
@@ -20,6 +21,10 @@ class DuplicatedTemplateException extends ModelNotificationException
             $lang,
             $channel
         );
+
+        if ($receiver !== null) {
+            $message = rtrim($message, '.').sprintf(', for receiver "%s".', $receiver);
+        }
 
         parent::__construct($message, 409, $previous);
     }

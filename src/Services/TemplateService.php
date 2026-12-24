@@ -3,18 +3,20 @@
 namespace Abather\ModelNotification\Services;
 
 use Abather\ModelNotification\Contracts\TemplateCacheInterface;
-use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\DTOs\TemplateDTO;
-use Abather\ModelNotification\Exceptions\TemplateNotFoundException;
+use Abather\ModelNotification\DTOs\ValidationResult;
 use Abather\ModelNotification\Exceptions\DataMissingException;
+use Abather\ModelNotification\Exceptions\TemplateNotFoundException;
 use Abather\ModelNotification\Exceptions\TemplateValidationException;
-use Abather\ModelNotification\Resolvers\VariableResolver;
-use Abather\ModelNotification\Resolvers\SimpleVariableResolver;
-use Abather\ModelNotification\Resolvers\RelationshipVariableResolver;
+use Abather\ModelNotification\Models\NotificationTemplate;
 use Abather\ModelNotification\Resolvers\MethodVariableResolver;
+use Abather\ModelNotification\Resolvers\RelationshipVariableResolver;
+use Abather\ModelNotification\Resolvers\SimpleVariableResolver;
+use Abather\ModelNotification\Resolvers\VariableResolver;
 use Abather\ModelNotification\Support\Normalizer;
 use Abather\ModelNotification\Validators\TemplateValidator;
 use BackedEnum;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 
@@ -32,13 +34,13 @@ class TemplateService
 
         // Initialize variable resolver with default resolvers
         $this->variableResolver = new VariableResolver([
-            new SimpleVariableResolver(),
-            new RelationshipVariableResolver(),
-            new MethodVariableResolver(),
+            new SimpleVariableResolver,
+            new RelationshipVariableResolver,
+            new MethodVariableResolver,
         ]);
 
         // Initialize validator
-        $this->validator = new TemplateValidator();
+        $this->validator = new TemplateValidator;
     }
 
     /**
@@ -50,7 +52,7 @@ class TemplateService
 
         // Validate template (including declared model variables)
         $result = $this->validator->validate($data['template'], $data['model'] ?? null);
-        if (!$result->isValid()) {
+        if (! $result->isValid()) {
             throw new TemplateValidationException(
                 $result->getErrors(),
                 $result->getWarnings()
@@ -70,10 +72,10 @@ class TemplateService
         $dto = TemplateDTO::update($id, $data);
 
         // Validate template if provided
-        if (!empty($dto->template)) {
+        if (! empty($dto->template)) {
             $model = $data['model'] ?? NotificationTemplate::find($id)?->model;
             $result = $this->validator->validate($dto->template, $model);
-            if (!$result->isValid()) {
+            if (! $result->isValid()) {
                 throw new TemplateValidationException(
                     $result->getErrors(),
                     $result->getWarnings()
@@ -87,27 +89,28 @@ class TemplateService
     /**
      * Get a template by key, language, channel, and model.
      */
-    public function getTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model): NotificationTemplate
+    public function getTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model, Model|string|null $receiver = null): NotificationTemplate
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $template = $this->cache->findByKey($key, $lang, $channel, get_class($model));
+        $template = $this->cache->findByKey($key, $lang, $channel, get_class($model), $receiver);
 
-        if (!$template) {
+        if (! $template) {
             // Try fallback language
             $fallbackLang = config('model-notification.fallback_lang', 'ar');
             if ($fallbackLang !== $lang) {
-                $template = $this->cache->findByKey($key, $fallbackLang, $channel, get_class($model));
+                $template = $this->cache->findByKey($key, $fallbackLang, $channel, get_class($model), $receiver);
             }
         }
 
-        if (!$template) {
+        if (! $template) {
             throw new TemplateNotFoundException(
                 get_class($model),
                 $key,
                 $lang,
-                $channel
+                $channel,
+                receiver: Normalizer::receiver($receiver)
             );
         }
 
@@ -117,12 +120,12 @@ class TemplateService
     /**
      * Render a template with variable replacement.
      */
-    public function renderTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model): string
+    public function renderTemplate(string $key, string|BackedEnum $lang, string|BackedEnum $channel, Model $model, Model|string|null $receiver = null): string
     {
         $lang = Normalizer::string($lang);
         $channel = Normalizer::string($channel);
 
-        $template = $this->getTemplate($key, $lang, $channel, $model);
+        $template = $this->getTemplate($key, $lang, $channel, $model, $receiver);
 
         return $this->variableResolver->resolve($template->template, $model, $key, $lang, $channel);
     }
@@ -138,7 +141,7 @@ class TemplateService
     /**
      * Get all templates for a model.
      */
-    public function getTemplatesForModel(string $model): \Illuminate\Database\Eloquent\Collection
+    public function getTemplatesForModel(string $model): Collection
     {
         return $this->cache->findForModel($model);
     }
@@ -166,7 +169,7 @@ class TemplateService
     /**
      * Validate a template.
      */
-    public function validateTemplate(string $template, Model|string|null $model = null, array $knownVariables = []): \Abather\ModelNotification\DTOs\ValidationResult
+    public function validateTemplate(string $template, Model|string|null $model = null, array $knownVariables = []): ValidationResult
     {
         return $this->validator->validate($template, $model, $knownVariables);
     }
@@ -185,6 +188,7 @@ class TemplateService
     public function setVariableResolver(VariableResolver $resolver): self
     {
         $this->variableResolver = $resolver;
+
         return $this;
     }
 
@@ -202,6 +206,7 @@ class TemplateService
     public function setValidator(TemplateValidator $validator): self
     {
         $this->validator = $validator;
+
         return $this;
     }
 
@@ -212,7 +217,7 @@ class TemplateService
     {
         $missing = array_diff($required, array_keys($data));
 
-        if (!empty($missing)) {
+        if (! empty($missing)) {
             throw new DataMissingException($missing);
         }
     }
